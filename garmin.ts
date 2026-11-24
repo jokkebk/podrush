@@ -324,6 +324,23 @@ const ensureBundledHelper = async (): Promise<string> => {
   return HELPER_PATH;
 };
 
+/*
+ * A Garmin with USB Mode set to "Garmin" (or powered off / updating)
+ * enumerates as vendor 0x091e product 0x0003 with only the legacy Garmin
+ * protocol, so libmtp sees no device at all. Detect it for a clear message.
+ */
+const garminInPreBootMode = async () => {
+  if (process.platform !== "darwin") return false;
+  try {
+    const { stdout } = await runProcess(["ioreg", "-p", "IOUSB", "-l", "-w0"], 10_000);
+    return stdout
+      .split("+-o ")
+      .some((entry) => /"idVendor" = 2334\b/.test(entry) && /"idProduct" = 3\b/.test(entry));
+  } catch {
+    return false;
+  }
+};
+
 let garminJob: Promise<GarminState> | null = null;
 
 const executeGarmin = async (
@@ -349,6 +366,11 @@ const executeGarmin = async (
   }
   if (command === "scan") {
     state.view = args[0] === "all" ? "all" : "podcasts";
+  }
+  if (!state.connected && (await garminInPreBootMode())) {
+    state.error =
+      "The Garmin is connected in its legacy Garmin USB mode (091e:0003), not MTP. " +
+      "On the watch set System > USB Mode to MTP (and make sure it is powered on), then reconnect it.";
   }
   log("Garmin operation result", {
     command,
