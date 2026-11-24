@@ -22,6 +22,8 @@ On macOS, `bun run dev` opens http://localhost:3000/feeds automatically.
 - The built-in "Custom uploads" feed accepts your own MP3s: open its page, use the upload form (title, publish date, speeds), and the file flows through the same conversion, tagging, and private-feed pipeline as regular episodes.
 - Original downloads are cached under `media/original/`; converted files live in `media/converted/`.
 - The Episodes / Publish page can generate a static RSS feed from existing files in `media/converted/`.
+- On Episodes / Publish, sort by publication date or Garmin last seen, or filter by both. Select files individually or use the header checkbox to select all visible files, then click **Delete selected**. The batch removes the chosen local MP3s and refreshes the local RSS feed.
+- Garmin history records when Podrush sees a matching filename on the watch during a scan or transfer. Connect or refresh the watch on the Garmin page to pick up older copies still on the device.
 - On macOS, the optional [Garmin page](http://localhost:3000/garmin) can send converted MP3s straight to a connected Garmin music watch and remove podcast-tagged files from either its Podcasts folder or Garmin Express's nested Music layout. The page can also scan all media under the watch's Podcasts and Music folders and show unmatched media read-only. Garmin Express, Apple Music, and Rosetta are not required.
 - Configure `PODRUSH_PUBLIC_BASE_URL` and `PODRUSH_UPLOAD_TARGET` to mirror `media/converted/` to a static hosting path with `rsync --delete`.
 

@@ -911,6 +911,69 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.converted-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.converted-toolbar label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.86rem;
+}
+
+.converted-toolbar input,
+.converted-toolbar select {
+  min-height: 2.15rem;
+  padding: 0.3rem 0.45rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.converted-toolbar form {
+  margin-inline-start: auto;
+}
+
+.converted-notice {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-converted-table] th button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  white-space: nowrap;
+}
+
+[data-converted-table] th button:hover {
+  text-decoration: underline;
+}
+
+[data-converted-table] th[aria-sort="ascending"] button span::after {
+  content: "↑";
+}
+
+[data-converted-table] th[aria-sort="descending"] button span::after {
+  content: "↓";
+}
+
+.converted-filename {
+  min-width: 10rem;
+  overflow-wrap: anywhere;
+}
+
+.converted-date {
+  white-space: nowrap;
+}
+
 .table-wrap {
   overflow-x: auto;
 }

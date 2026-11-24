@@ -68,6 +68,10 @@ db.exec(`
     short_name TEXT,
     UNIQUE(feed_id, guid)
   );
+  CREATE TABLE IF NOT EXISTS garmin_sightings (
+    filename TEXT PRIMARY KEY,
+    seen_at TEXT NOT NULL
+  );
 `);
 
 const updateFeedStmt = db.prepare(

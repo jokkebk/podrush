@@ -39,6 +39,7 @@ export type ConvertedEntry = {
   episodeTitle?: string | null;
   feedTitle?: string | null;
   publishedAt?: string | null;
+  garminSeenAt?: string;
 };
 
 export type PodcastEpisodeMetadata = {
@@ -232,8 +233,21 @@ export const updateEpisodeShortName = db.prepare("UPDATE episodes SET short_name
 export const updateEpisodeLocalPath = db.prepare("UPDATE episodes SET local_path = ? WHERE id = ?");
 export const updateEpisodeDuration = db.prepare("UPDATE episodes SET duration_secs = ? WHERE id = ?");
 
+const selectGarminSighting = db.query<{ seen_at: string }, [string]>(
+  "SELECT seen_at FROM garmin_sightings WHERE filename = ?"
+);
+const upsertGarminSighting = db.prepare(
+  `INSERT INTO garmin_sightings (filename, seen_at) VALUES (?, ?)
+   ON CONFLICT(filename) DO UPDATE SET seen_at = excluded.seen_at`
+);
+export const getGarminSeenAt = (filename: string) => selectGarminSighting.get(filename)?.seen_at;
+export const recordGarminSightings = db.transaction((filenames: string[], seenAt: string) => {
+  for (const filename of filenames) upsertGarminSighting.run(filename, seenAt);
+});
+
 // ─── Race condition guards ────────────────────────────────
 export const conversionsInProgress = new Set<string>();
+export const retagsInProgress = new Set<string>();
 export const feedShortNameInProgress = new Set<number>();
 export const episodeShortNameInProgress = new Set<number>();
 

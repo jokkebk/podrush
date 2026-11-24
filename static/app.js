@@ -126,14 +126,100 @@
     });
   };
 
+  const convertedView = { before: "", garmin: "", sort: "published", direction: "descending" };
+  const convertedChoice = 'input[type="checkbox"][name="filename"]';
+
+  const visibleConvertedChoices = (list) =>
+    Array.from(list.querySelectorAll(`tbody tr:not([hidden]) ${convertedChoice}:not(:disabled)`));
+
+  const updateConvertedSelection = (list) => {
+    const form = list.querySelector("#converted-delete-form");
+    const selectAll = list.querySelector("[data-converted-select-all]");
+    const visible = visibleConvertedChoices(list);
+    const count = visible.filter((choice) => choice.checked).length;
+    selectAll.disabled = visible.length === 0;
+    selectAll.checked = count > 0 && count === visible.length;
+    selectAll.indeterminate = count > 0 && count < visible.length;
+    const button = form.querySelector("button");
+    button.disabled = count === 0 || form.classList.contains("htmx-request");
+    button.textContent = count ? `Delete selected (${count})` : "Delete selected";
+    const label = count === 1 ? "1 selected local MP3" : `${count} selected local MP3s`;
+    form.setAttribute("hx-confirm", `Delete ${label}?`);
+  };
+
+  const applyConvertedView = (list = document.getElementById("converted-list")) => {
+    const table = list?.querySelector("[data-converted-table]");
+    if (!table) return;
+    list.querySelector("[data-converted-before]").value = convertedView.before;
+    list.querySelector("[data-converted-garmin]").value = convertedView.garmin;
+    for (const button of table.querySelectorAll("[data-converted-sort]")) {
+      const header = button.closest("th");
+      if (button.dataset.convertedSort === convertedView.sort) {
+        header.setAttribute("aria-sort", convertedView.direction);
+      } else {
+        header.removeAttribute("aria-sort");
+      }
+    }
+
+    const body = table.tBodies[0];
+    const rows = Array.from(body.rows).sort((a, b) => {
+      const dateA = a.dataset[convertedView.sort];
+      const dateB = b.dataset[convertedView.sort];
+      if (!dateA || !dateB) return Number(!dateA) - Number(!dateB);
+      return convertedView.direction === "ascending"
+        ? dateA.localeCompare(dateB)
+        : dateB.localeCompare(dateA);
+    });
+    let visibleCount = 0;
+    rows.forEach((row, index) => {
+      const { published, garminSeen } = row.dataset;
+      const matchesDate = !convertedView.before || (published && published < convertedView.before);
+      const matchesGarmin = !convertedView.garmin ||
+        (convertedView.garmin === "seen" ? Boolean(garminSeen) : !garminSeen);
+      row.hidden = !matchesDate || !matchesGarmin;
+      if (row.hidden) row.querySelector(convertedChoice).checked = false;
+      else visibleCount++;
+      if (row !== body.rows[index]) body.insertBefore(row, body.rows[index]);
+    });
+    list.querySelector("[data-converted-empty]").hidden = visibleCount > 0;
+    updateConvertedSelection(list);
+  };
+
+  document.addEventListener("change", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const list = target.closest("#converted-list");
+    if (!list) return;
+    if (target.matches("[data-converted-before], [data-converted-garmin]")) {
+      convertedView.before = list.querySelector("[data-converted-before]").value;
+      convertedView.garmin = list.querySelector("[data-converted-garmin]").value;
+      applyConvertedView(list);
+    } else if (target.matches("[data-converted-select-all]")) {
+      for (const choice of visibleConvertedChoices(list)) choice.checked = target.checked;
+      updateConvertedSelection(list);
+    } else if (target.matches(convertedChoice)) {
+      updateConvertedSelection(list);
+    }
+  });
+
   const initUi = (root = document) => {
     updateFeedDescriptionToggles(root);
     updateEpisodeDescriptions(root);
+    applyConvertedView();
   };
 
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    const sortButton = target.closest("[data-converted-sort]");
+    if (sortButton) {
+      const sort = sortButton.dataset.convertedSort;
+      const ascending = convertedView.sort === sort && convertedView.direction === "descending";
+      convertedView.sort = sort;
+      convertedView.direction = ascending ? "ascending" : "descending";
+      applyConvertedView();
+      return;
+    }
     const toggle = target.closest("[data-ep-toggle]");
     if (!(toggle instanceof HTMLElement)) return;
     const description = toggle.previousElementSibling;

@@ -6,7 +6,7 @@ import {
   ORIGINAL_DIR, MAX_AUDIO_SIZE, USER_AGENT,
   log, slugify, episodeDateStamp,
   updateFeedShortName, updateEpisodeShortName, updateEpisodeLocalPath,
-  conversionsInProgress, feedShortNameInProgress, episodeShortNameInProgress,
+  conversionsInProgress, retagsInProgress, feedShortNameInProgress, episodeShortNameInProgress,
   fetchWithTimeout, type EpisodeRow,
 } from "./lib";
 
@@ -129,12 +129,16 @@ export const writeId3Tags = async (
   if (tags.genre) args.push("-metadata", `genre=${tags.genre}`);
   args.push(tempPath);
 
+  if (retagsInProgress.has(filePath)) throw new Error("Tag update already in progress.");
+  retagsInProgress.add(filePath);
   try {
     await runProcess(args, "ffmpeg");
     renameSync(tempPath, filePath);
   } catch (err) {
     try { unlinkSync(tempPath); } catch { /* ignore cleanup errors */ }
     throw err;
+  } finally {
+    retagsInProgress.delete(filePath);
   }
 };
 

@@ -11,6 +11,7 @@ import {
   selectEpisodeWithFeed, findFeedByUrl, insertFeed, insertEpisode, deleteEpisode,
   updateFeedShortName, updateEpisodeLocalPath, updateEpisodeDuration,
   formatSpeedLabel, formatId3Date, slugify,
+  conversionsInProgress, retagsInProgress, getGarminSeenAt, recordGarminSightings,
   type EpisodeRow, type ConvertedEntry,
 } from "./lib";
 import {
@@ -129,6 +130,11 @@ const parseConvertedFilename = (name: string) => {
   return parseConvertedPodcastFilename(name);
 };
 
+const isConvertedMp3 = (name: string) => {
+  const lower = name.toLowerCase();
+  return lower.endsWith(".mp3") && !lower.endsWith(".tmp.mp3");
+};
+
 const listConvertedFiles = (): ConvertedEntry[] => {
   let entries: string[] = [];
   try {
@@ -138,15 +144,17 @@ const listConvertedFiles = (): ConvertedEntry[] => {
   }
   const rows: ConvertedEntry[] = [];
   for (const name of entries) {
+    if (!isConvertedMp3(name)) continue;
     const fullPath = join(CONVERTED_DIR, name);
     try {
       if (!statSync(fullPath).isFile()) continue;
     } catch {
       continue;
     }
+    const garminSeenAt = getGarminSeenAt(name);
     const parsed = parseConvertedFilename(name);
     if (!parsed || !Number.isFinite(parsed.episodeId)) {
-      rows.push({ filename: name, path: fullPath });
+      rows.push({ filename: name, path: fullPath, garminSeenAt });
       continue;
     }
     const speedLabel = formatSpeedLabel(parsed.speed);
@@ -161,6 +169,7 @@ const listConvertedFiles = (): ConvertedEntry[] => {
       episodeTitle: details?.episode_title ?? null,
       feedTitle: details?.feed_title ?? null,
       publishedAt: details?.published_at ?? null,
+      garminSeenAt,
     });
   }
   return rows;
@@ -190,12 +199,9 @@ const regeneratePodcastFeedSafe = (message = "RSS regenerated."): PodcastFeedSta
   }
 };
 
-const renderConvertedManagementHtml = async (message = "RSS regenerated.") => {
-  const entries = listConvertedFiles().filter((entry) =>
-    entry.filename.toLowerCase().endsWith(".mp3")
-  );
+const renderConvertedManagementHtml = async (message = "RSS regenerated.", fileNotice = "") => {
   const status = regeneratePodcastFeedSafe(message);
-  return renderConvertedManagement(entries, status);
+  return renderConvertedManagement(listConvertedFiles(), status, fileNotice);
 };
 
 // ─── Route handlers ───────────────────────────────────────
@@ -325,11 +331,16 @@ export const listConverted = async (request: Request) => {
   return htmlResponse(html);
 };
 
-const renderGarminState = (state: GarminState) => {
-  const entries = listConvertedFiles().filter((entry) =>
-    entry.filename.toLowerCase().endsWith(".mp3")
-  );
-  return renderGarminPanel(state, entries);
+const respondWithGarminState = (state: GarminState) => {
+  const entries = listConvertedFiles();
+  if (state.connected && state.files?.length) {
+    const remoteNames = new Set(state.files.map((file) => file.name));
+    const sightings = entries.filter((entry) => remoteNames.has(entry.filename));
+    if (sightings.length) {
+      recordGarminSightings(sightings.map((entry) => entry.filename), new Date().toISOString());
+    }
+  }
+  return htmlResponse(renderGarminPanel(state, entries));
 };
 
 const garminViewFromRequest = (request: Request): GarminView =>
@@ -344,10 +355,10 @@ export const garminStatus = async (request: Request) => {
   logRequest(request);
   const view = garminViewFromRequest(request);
   try {
-    return htmlResponse(renderGarminState(await scanGarmin(view)));
+    return respondWithGarminState(await scanGarmin(view));
   } catch (err) {
     log("Garmin scan failed", { error: err instanceof Error ? err.message : String(err) });
-    return htmlResponse(renderGarminState(garminErrorState(err)));
+    return respondWithGarminState(garminErrorState(err));
   }
 };
 
@@ -358,14 +369,11 @@ export const garminSend = async (request: Request) => {
     const filenames = form.getAll("filename").filter(
       (value): value is string => typeof value === "string"
     );
-    const entries = listConvertedFiles().filter((entry) =>
-      entry.filename.toLowerCase().endsWith(".mp3")
-    );
-    const state = await sendConvertedToGarmin(filenames, entries);
-    return htmlResponse(renderGarminState(state));
+    const state = await sendConvertedToGarmin(filenames, listConvertedFiles());
+    return respondWithGarminState(state);
   } catch (err) {
     log("Garmin send failed", { error: err instanceof Error ? err.message : String(err) });
-    return htmlResponse(renderGarminState(garminErrorState(err)));
+    return respondWithGarminState(garminErrorState(err));
   }
 };
 
@@ -377,10 +385,10 @@ export const garminDelete = async (request: Request) => {
       .filter((value): value is string => typeof value === "string")
       .map(Number);
     const state = await deleteGarminFiles(ids);
-    return htmlResponse(renderGarminState(state));
+    return respondWithGarminState(state);
   } catch (err) {
     log("Garmin delete failed", { error: err instanceof Error ? err.message : String(err) });
-    return htmlResponse(renderGarminState(garminErrorState(err)));
+    return respondWithGarminState(garminErrorState(err));
   }
 };
 
@@ -394,10 +402,7 @@ export const uploadPodcastFeedHandler = async (request: Request) => {
   logRequest(request);
   let status = regeneratePodcastFeedSafe("RSS regenerated before upload.");
   status = await uploadConvertedMedia(status);
-  const entries = listConvertedFiles().filter((entry) =>
-    entry.filename.toLowerCase().endsWith(".mp3")
-  );
-  const html = await renderConvertedManagement(entries, status);
+  const html = await renderConvertedManagement(listConvertedFiles(), status);
   return htmlResponse(html);
 };
 
@@ -467,16 +472,61 @@ export const deleteConverted = async (request: Request) => {
   }
 
   try {
-    const file = Bun.file(entry.path);
-    if (await file.exists()) {
-      await file.delete();
-    }
+    removeConvertedFile(entry);
     regeneratePodcastFeedSafe("RSS regenerated after delete.");
     return htmlResponse("<tr><td colspan='3'>Deleted</td></tr>");
   } catch (err) {
     console.error("Delete failed", err);
     return htmlResponse("<tr><td colspan='3'>Delete failed</td></tr>", 500);
   }
+};
+
+const removeConvertedFile = (entry: ConvertedEntry): boolean => {
+  if (conversionsInProgress.has(entry.path) || retagsInProgress.has(entry.path)) {
+    throw new Error("Audio processing in progress.");
+  }
+  try {
+    unlinkSync(entry.path);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw err;
+  }
+};
+
+export const deleteSelectedConverted = async (request: Request) => {
+  logRequest(request);
+  const form = await request.formData();
+  const filenames = [...new Set(form.getAll("filename"))];
+  if (!filenames.length) return htmlResponse("<p>Select at least one file.</p>", 400);
+  if (!filenames.every((name): name is string =>
+    typeof name === "string" && !name.includes("/") && !name.includes("\\") && isConvertedMp3(name)
+  )) {
+    return htmlResponse("<p>Invalid converted filename.</p>", 400);
+  }
+
+  const entries = new Map(listConvertedFiles().map((entry) => [entry.filename, entry]));
+  let deleted = 0;
+  let missing = 0;
+  const failures: string[] = [];
+  for (const filename of filenames) {
+    const entry = entries.get(filename);
+    try {
+      if (entry && removeConvertedFile(entry)) deleted++;
+      else missing++;
+    } catch (err) {
+      failures.push(filename);
+      log("Converted file deletion failed", { filename, error: String(err) });
+    }
+  }
+
+  const notice = [
+    deleted === 1 ? "Deleted 1 file." : `Deleted ${deleted} files.`,
+    missing ? `${missing} already missing.` : "",
+    failures.length ? `Could not delete ${failures.join(", ")}.` : "",
+  ].filter(Boolean).join(" ");
+  const html = await renderConvertedManagementHtml("RSS regenerated from current files.", notice);
+  return htmlResponse(html);
 };
 
 export const uploadCustomEpisode = async (request: Request) => {

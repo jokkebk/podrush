@@ -305,8 +305,12 @@ export const tagsMatch = (entry: ConvertedEntry, fileTags: Record<string, string
 };
 
 export const renderConvertedRow = (entry: ConvertedEntry, tags: Record<string, string>, message = "") => {
-  const fileLink = `/media/converted/${escapeHtml(entry.filename)}`;
+  const filename = escapeHtml(entry.filename);
+  const fileLink = `/media/converted/${filename}`;
   const speed = entry.speedLabel ? `${escapeHtml(entry.speedLabel)}x` : "Unknown";
+  const published = formatId3Date(entry.publishedAt ?? null) || "";
+  const garminSeen = escapeHtml(entry.garminSeenAt || "");
+  const garminDate = entry.garminSeenAt ? escapeHtml(formatTimestamp(entry.garminSeenAt)) : "Unconfirmed";
   const synced = tagsMatch(entry, tags);
   const tagStatus = entry.episodeId
     ? (synced
@@ -324,26 +328,22 @@ export const renderConvertedRow = (entry: ConvertedEntry, tags: Record<string, s
         <input type="hidden" name="filename" value="${escapeHtml(entry.filename)}">
         <button type="submit" class="secondary">Copy from podcast data</button>
       </form>
-      <form
-        hx-post="/api/converted/delete"
-        hx-target="closest tr"
-        hx-swap="outerHTML"
-        class="inline-form"
-        data-confirm="Delete this converted file?"
-      >
-        <input type="hidden" name="filename" value="${escapeHtml(entry.filename)}">
-        <button type="submit" class="contrast">Delete file</button>
-      </form>
     `
     : `<span class="muted">No match</span>`;
   const statusMsg = message ? `<div class="muted">${escapeHtml(message)}</div>` : "";
   return `
-    <tr>
+    <tr data-published="${published}" data-garmin-seen="${garminSeen}">
       <td>
-        <div><a href="${fileLink}" download>${escapeHtml(entry.filename)}</a></div>
+        <input type="checkbox" name="filename" value="${filename}" form="converted-delete-form"
+          id="converted-file-${encodeURIComponent(entry.filename)}" hx-preserve aria-label="Select ${filename}"${entry.filename.includes("\\") ? " disabled" : ""}>
+      </td>
+      <td class="converted-filename">
+        <div><a href="${fileLink}" download>${filename}</a></div>
         <div class="muted">${speed}</div>
       </td>
       <td class="tag-list">${renderDbTagList(entry)}${tagStatus}</td>
+      <td class="converted-date">${published || "Unknown"}</td>
+      <td class="converted-date">${garminDate}</td>
       <td>
         ${actions}
         ${statusMsg}
@@ -369,13 +369,44 @@ export const renderConvertedTable = async (entries: ConvertedEntry[], messageByF
     })
   );
   return `
+    <div class="converted-toolbar">
+      <label>
+        Published before
+        <input type="date" data-converted-before>
+      </label>
+      <label>
+        Garmin history
+        <select data-converted-garmin>
+          <option value="">All files</option>
+          <option value="seen">Seen on Garmin</option>
+          <option value="unconfirmed">Unconfirmed</option>
+        </select>
+      </label>
+      <form
+        id="converted-delete-form"
+        hx-post="/api/converted/delete-selected"
+        hx-target="#converted-list"
+        hx-swap="outerHTML"
+        hx-confirm="Delete the selected local MP3s?"
+        hx-disabled-elt="find button"
+      >
+        <button type="submit" class="contrast" disabled>Delete selected</button>
+      </form>
+    </div>
     <div class="table-wrap">
-      <table>
+      <table data-converted-table>
         <thead>
           <tr>
-            <th>File</th>
-            <th>Episode / Tags</th>
-            <th>Action</th>
+            <th scope="col"><input type="checkbox" data-converted-select-all aria-label="Select all visible files"></th>
+            <th scope="col">File</th>
+            <th scope="col">Episode / Tags</th>
+            <th scope="col" aria-sort="descending">
+              <button type="button" data-converted-sort="published">Published <span aria-hidden="true"></span></button>
+            </th>
+            <th scope="col">
+              <button type="button" data-converted-sort="garminSeen">Garmin last seen <span aria-hidden="true"></span></button>
+            </th>
+            <th scope="col">Action</th>
           </tr>
         </thead>
         <tbody>
@@ -383,6 +414,7 @@ export const renderConvertedTable = async (entries: ConvertedEntry[], messageByF
         </tbody>
       </table>
     </div>
+    <p data-converted-empty hidden>No files match these filters.</p>
   `;
 };
 
@@ -708,12 +740,14 @@ export const renderGarminPanel = (
 
 export const renderConvertedManagement = async (
   entries: ConvertedEntry[],
-  status: PodcastFeedStatus
+  status: PodcastFeedStatus,
+  fileNotice = ""
 ) => {
   const table = await renderConvertedTable(entries);
   return `
-    <section id="converted-list">
+    <section id="converted-list" hx-sync="#converted-list:drop">
       ${renderPodcastPublishPanel(status)}
+      ${fileNotice ? `<p class="converted-notice" role="status">${escapeHtml(fileNotice)}</p>` : ""}
       ${table}
     </section>
   `;

@@ -4,7 +4,7 @@ import { ensureCustomFeed } from "./feedService";
 import {
   serveIndex, serveFeedHtml, serveConvertedHtml, serveGarminHtml,
   listFeeds, refreshFeedsNow, createFeed, updateFeedShortNameHandler,
-  feedDetail, listConverted, retagConverted, deleteConverted,
+  feedDetail, listConverted, retagConverted, deleteConverted, deleteSelectedConverted,
   regeneratePodcastFeedHandler, uploadPodcastFeedHandler,
   garminStatus, garminSend, garminDelete,
   convertEpisode, uploadCustomEpisode, serveMediaFile, serveStaticFile, serveFavicon,
@@ -47,6 +47,7 @@ if (import.meta.main) {
       "/api/converted": { GET: listConverted },
       "/api/converted/retag": { POST: retagConverted },
       "/api/converted/delete": { POST: deleteConverted },
+      "/api/converted/delete-selected": { POST: deleteSelectedConverted },
       "/api/podcast-feed/regenerate": { POST: regeneratePodcastFeedHandler },
       "/api/podcast-feed/upload": { POST: uploadPodcastFeedHandler },
       "/api/garmin": { GET: garminStatus },
